@@ -562,6 +562,9 @@ async function consumeChatStream(
 	const blocks = output.content;
 	const blockIndex = () => blocks.length - 1;
 	const toolBlocksByKey = new Map<string, number>();
+	// Mistral (notably third-party models like DeepSeek/GLM) only sends `id` on the first
+	// tool_calls chunk; continuation chunks carry just `index`. Remember the id per index.
+	const toolCallIdByIndex = new Map<number, string>();
 
 	const finishCurrentBlock = (block?: typeof currentBlock) => {
 		if (!block) return;
@@ -686,10 +689,12 @@ async function consumeChatStream(
 				finishCurrentBlock(currentBlock);
 				currentBlock = null;
 			}
-			const callId =
-				toolCall.id && toolCall.id !== "null"
-					? toolCall.id
-					: deriveMistralToolCallId(`toolcall:${toolCall.index ?? 0}`, 0);
+			const hasId = !!toolCall.id && toolCall.id !== "null";
+			const callId = hasId
+				? toolCall.id!
+				: (toolCallIdByIndex.get(toolCall.index ?? 0) ??
+					deriveMistralToolCallId(`toolcall:${toolCall.index ?? 0}`, 0));
+			if (hasId) toolCallIdByIndex.set(toolCall.index ?? 0, callId);
 			const key = `${callId}:${toolCall.index || 0}`;
 			const existingIndex = toolBlocksByKey.get(key);
 			let block: (ToolCall & { partialArgs?: string }) | undefined;
